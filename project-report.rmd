@@ -1,0 +1,475 @@
+---
+title: "Group project assessment"
+author: 'B229565, B249217, B227512'
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## Task 1: Reproducing and improving figures
+
+```{r importing-required-packages}
+needed_pkgs <- c("tidyverse", "here", "ggtext")
+for (pkg in needed_pkgs) {
+if (!require(pkg, character.only = TRUE)) {
+install.packages(pkg)
+library(pkg, character.only = TRUE)
+} else {
+library(pkg, character.only = TRUE)
+}}
+
+```
+
+```{r load-wrangle}
+hiit_ppd_raw <-read_csv(here("data", "HIIT-postpartum-depression.csv"), na = c("", "NA", "#NULL!", "NULL")) 
+```
+
+### Figure 3 Reproduction
+```{r Figure 3 Reproduction}
+# Fig 3 Data wrangling
+fig3_raw <- hiit_ppd_raw %>%
+  mutate(
+    group = case_when(
+      `Intervention group` == 1 ~ "HIIT",
+      `Intervention group` == 2 ~ "EDU",
+      TRUE ~ NA_character_
+    ),
+    epds = as.numeric(`Edinburg Postnatal Depression Scale Score`),
+    post_bdi2 = as.numeric(`POST depression BDI-II score`)
+  ) %>%
+  filter(!is.na(group), !is.na(epds), !is.na(post_bdi2)) %>%
+  mutate(
+    epds_cat = case_when(
+      epds < 10  ~ "<10",
+      epds <= 11 ~ "10-11",
+      TRUE       ~ "≥12"
+    ),
+    epds_cat = factor(epds_cat, levels = c("<10", "10-11", "≥12")),
+    group = factor(group, levels = c("HIIT", "EDU"))
+  )
+
+# Summarise for stacked proportions
+fig3_sum <- fig3_raw %>%
+  count(group, epds_cat, name = "n") %>%
+  group_by(group) %>%
+  mutate(
+    pct = n / sum(n),
+    label = paste0(round(pct * 100, 1), "%")
+  ) %>%
+  ungroup()
+
+# Figure Plot (Original)
+Fig3_original <- ggplot(fig3_sum, aes(x = group, y = pct, fill = epds_cat)) +
+  geom_col(width = 0.25, position = position_stack(reverse = TRUE)) +
+  coord_flip() +
+  scale_y_continuous(
+    limits = c(0, 1),
+    breaks = seq(0, 1, 0.1),
+    labels = scales::percent_format(accuracy = 0.01)
+  ) +
+  scale_fill_manual(
+    values = c("<10" = "#8DB6F8",
+               "10-11" = "#083B92",
+               "≥12"  = "#C32113"),
+    labels = c(
+      "<10" = "range indicating the norm (below 10 points)",
+      "10-11" = "slightly increased severity of PPD symptoms (10–11 points)",
+      "≥12" = "increased severity of PPD symptoms (12 or more points)"
+    )
+  ) +
+  scale_x_discrete(
+    labels = c(
+      "HIIT" = "HIIT – High Intensity Interval Training Group",
+      "EDU"  = "EDU – Educational Intervention Group"
+    )
+  ) +
+  labs(x = NULL, y = NULL, fill = NULL) +
+  theme_minimal(base_size = 12) +
+  theme(
+    legend.position = "bottom",
+    legend.direction = "vertical"
+  )
+Fig3_original
+```
+
+### Figure 3 Improvements (75 words)
+The original Figure 3 is a 100% stacked bar chart, which makes it hard to compare the HIIT and EDU groups within each EPDS category because differences must be visually estimated from segment lengths. We improved readability by switching to a grouped bar chart (side-by-side bars for HIIT vs EDU in each category), allowing direct group comparisons for each cut-off band. We also added percentage labels to remove ambiguity and reduce reliance on visual approximation.
+```{r Figure 3 Improvements}
+fig3_sum_imp <- fig3_raw %>%
+  count(group, epds_cat, name = "n") %>%
+  group_by(group) %>%
+  mutate(pct = n / sum(n) * 100) %>%
+  ungroup()
+
+# group totals for legend labels
+group_totals <- fig3_sum_imp %>%
+  group_by(group) %>%
+  summarise(total = sum(n), .groups = "drop")
+
+# Improved Plot
+Fig3_improved <- ggplot(fig3_sum_imp, aes(x = epds_cat, y = pct, fill = group)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.7) +
+  geom_text(
+    aes(label = paste0(round(pct, 1), "%")),
+    position = position_dodge(width = 0.8),
+    vjust = -0.5,
+    size = 3
+  ) +
+  scale_fill_manual(
+    values = c("HIIT" = "#C32113", "EDU" = "#083B92"),
+    breaks = c("HIIT", "EDU"),
+    labels = paste0(group_totals$group, " (n=", group_totals$total, ")")
+  ) +
+  scale_x_discrete(
+    labels = c(
+      "<10"   = "<10 (No depression)",
+      "10-11" = "10–11 (Borderline)",
+      "≥12"   = "≥12 (Elevated)"
+    )
+  ) +
+  scale_y_continuous(
+    limits = c(0, 100),
+    breaks = seq(0, 100, 10),
+    expand = expansion(mult = c(0, 0.10))
+  ) +
+  labs(title = "Distribution of postpartum EPDS categories by group",
+       subtitle = "Participants (%) in each EPDS cut-off category (Time 3 follow-up)",
+       x = "Postpartum EPDS category",
+       y = "Participants (%)",
+       fill = "Group") +
+  theme_classic(base_size = 12) +
+  theme(
+    legend.position = "top",
+    plot.title = element_text(hjust = 0.5),
+    plot.subtitle = element_text(hjust = 0.5)
+  )
+Fig3_improved
+```
+
+### Figure 4 Reproduction
+```{r Figure 4 Reproduction}
+fig4_long <- hiit_ppd_raw %>%
+  mutate(
+    group = case_when(
+      `Intervention group` == 1 ~ "HIIT",
+      `Intervention group` == 2 ~ "EDU",
+      TRUE ~ NA_character_
+    ),
+    post_bdi2    = as.numeric(`POST depression BDI-II score`),
+    pre_fs       = as.numeric(`PRE FS scale`),
+    post_fs      = as.numeric(`POST FS score`),
+    postnatal_fs = as.numeric(`Postnatal Florishing scale score`)
+  ) %>%
+  filter(
+    !is.na(group),
+    !is.na(post_bdi2),
+    !is.na(pre_fs),
+    !is.na(post_fs),
+    !is.na(postnatal_fs)
+  ) %>%
+  select(group, pre_fs, post_fs, postnatal_fs) %>%
+  pivot_longer(
+    cols = c(pre_fs, post_fs, postnatal_fs),
+    names_to = "time",
+    values_to = "fs"
+  ) %>%
+  mutate(
+    group = factor(group, levels = c("HIIT", "EDU")),
+    time = factor(
+      time,
+      levels = c("pre_fs", "post_fs", "postnatal_fs"),
+      labels = c(
+        "Before the intervention\n(II trimester of pregnancy)",
+        "After the intervention\n(III trimester of pregnancy)",
+        "Follow-up\n(± 5 months postpartum)"
+      )
+    )
+  )
+
+fig4_sum <- fig4_long %>%
+  group_by(group, time) %>%
+  summarise(
+    mean = mean(fs, na.rm = TRUE),
+    sd   = sd(fs, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+fig4_lab <- fig4_sum %>%
+  group_by(time) %>%
+  mutate(
+    nudge_y = if_else(mean == max(mean, na.rm = TRUE), 0.55, -0.55),
+    nudge_x = if_else(time == levels(time)[3], 0.12, -0.12)
+  ) %>%
+  ungroup() # arrange the tabs
+
+Fig4_original <- ggplot(fig4_sum, aes(x = time, y = mean, group = group)) +
+  geom_errorbar(aes(ymin = mean - sd, ymax = mean + sd),
+                width = 0.08, linewidth = 0.6, color = "black") +
+  geom_line(aes(linetype = group), linewidth = 0.8) +
+  geom_point(size = 2.2)+
+  geom_text(
+    data = fig4_lab,
+    aes(label = sprintf("M = %.2f", mean)),
+    nudge_x = fig4_lab$nudge_x,
+    nudge_y = fig4_lab$nudge_y,
+    size = 3
+  )+
+  scale_linetype_manual(
+    values = c("HIIT" = "solid", "EDU" = "dotted"),
+    labels = c("HIIT – High Intensity Interval Training Group",
+               "EDU – Educational Intervention Group")
+  ) +
+  scale_y_continuous(
+    limits = c(40, 60),
+    breaks = seq(40, 60, 2),
+    labels = function(x) sprintf("%.2f", x)
+  ) +
+  labs(
+    x = "<b>Psychological well-being</b> <i>(measured with the Flourishing Scale)</i>",
+    y = NULL,
+    linetype = NULL
+  ) +
+  theme_light()+
+  theme(
+    axis.title.x = element_markdown(
+      size = 12,
+      margin = margin(t = 10, b = 5)
+    ),
+    legend.position = "bottom",
+    legend.direction = "vertical"
+  )
+Fig4_original
+```
+
+### Figure 4 Improvements (111 words)
+The original Figure 4 used the same color and line type for both groups, which made it hard to tell them apart, especially when the error bars and means were close or overlapping. The mean labels were stacked in fixed positions, sometimes putting the lower mean on top, which could be confusing. We improved it by giving each group a distinct color (red for HIIT, blue for EDU), slightly offsetting the points and error bars so they don’t overlap, and placing the mean labels based on which value is higher. This makes the trends and group differences much easier to see. We also added title and subtitle to describe the plot.
+```{r Figure 4 Improvements}
+pd <- position_dodge(width = 0.4)
+
+# Standard deviation error bars are used to match the original figure in the paper and to give a sense of how much scores vary within each group.
+
+Fig4_improved <- ggplot(fig4_sum, aes(x = time, y = mean, group = group)) +
+  geom_errorbar(
+    aes(ymin = mean - sd, ymax = mean + sd, color = group), # Error bars with color
+    width = 0.08,
+    linewidth = 0.6,
+    position = pd
+  ) +
+  geom_line(aes(linetype = group, color = group), # Line with color
+            linewidth = 0.8,
+            position = pd) +
+  geom_point(aes(color = group), # Points with color
+             size = 2.2,
+             position = pd) +
+geom_text(
+    data = fig4_lab,
+    aes(x = as.numeric(time) + nudge_x,
+        y = mean + nudge_y,
+        label = sprintf("M = %.2f", mean),
+        color = group),
+    size = 3
+  )+
+  scale_color_manual(
+    values = c("HIIT" = "#C32113", "EDU" = "#083B92"),
+    labels = c("HIIT – High Intensity Interval Training Group",
+               "EDU – Educational Intervention Group")
+  ) +
+  scale_linetype_manual(
+    values = c("HIIT" = "solid", "EDU" = "dotted"),
+    labels = c("HIIT – High Intensity Interval Training Group",
+               "EDU – Educational Intervention Group")
+  ) +
+  scale_y_continuous(
+    limits = c(40, 60),
+    breaks = seq(40, 60, 2),
+    labels = function(x) sprintf("%.2f", x)
+  ) +
+  labs(
+    title = "Changes in Psychological well-being over time",
+    subtitle = "Mean (± SD) psychological well-being score of HIIT and EDU groups",
+    x = "<b>Psychological well-being</b> <i>(measured with the Flourishing Scale)</i>",
+    y = NULL,
+    color = NULL,
+    linetype = NULL
+  ) +
+  theme_light() +
+  theme(
+    axis.title.x = element_markdown(
+      size = 12,
+      margin = margin(t = 10, b = 5)
+    ),
+    legend.position = "bottom",
+    legend.direction = "vertical",
+    plot.title = element_text(hjust = 0.5),
+    plot.subtitle = element_text(hjust = 0.5)
+  )
+Fig4_improved
+
+These new changes make it a lot easier to follow the figure presented. Also, helping readers quickly and clearly compare the two groups over time. (25 words)
+```
+
+### Figure 5 Reproduction
+```{r Figure 5 Reproduction}
+# Figure 5 Data wrangling
+fig5_raw <- hiit_ppd_raw %>% 
+  select(`Intervention group`,
+         `Edinburg Postnatal Depression Scale Score`,
+         `PRE FS scale`,
+         `POST FS score`,
+         `Postnatal Florishing scale score`,
+         `PRE SF-12 (PCS) physicalhealthscale`,
+         `POST SF12 (PCS)`,
+         `Postnatal SF-12 PCS`
+         ) %>% 
+  mutate(postnatal_depression_score = 
+           as.numeric(`Edinburg Postnatal Depression Scale Score`) %>% 
+           cut(breaks = c(0,9,12,30), 
+               labels = c("range indicating the norm (below 10 points)",
+                      "slightly increased severity PDD symptoms (10-11 points)",
+                      "increased severity of PDD symptoms"),
+               include.lowest = TRUE))
+
+fig5_sf_scores_sd_mean <- fig5_raw %>% 
+  select(`Intervention group`,
+         `PRE SF-12 (PCS) physicalhealthscale`,
+         `POST SF12 (PCS)`,
+         `Postnatal SF-12 PCS`) %>%
+  #two columns where string not numeric
+  mutate(`PRE SF-12 (PCS) physicalhealthscale` = as.numeric(`PRE SF-12 (PCS) physicalhealthscale`),
+          `POST SF12 (PCS)` = as.numeric(`POST SF12 (PCS)`),
+         `Postnatal SF-12 PCS` = as.numeric(`Postnatal SF-12 PCS`)) %>% 
+  #removing those from analysis who missed one or more surveys
+  filter(!is.na(`POST SF12 (PCS)`),
+         !is.na(`Postnatal SF-12 PCS`)) %>% 
+  pivot_longer(cols = c(`PRE SF-12 (PCS) physicalhealthscale`,
+                        `POST SF12 (PCS)`,
+                        `Postnatal SF-12 PCS`),
+               names_to = "time_of_survey",
+               values_to = "score") %>% 
+  group_by(`Intervention group`, time_of_survey) %>% 
+  summarise(mean_physical_activity_score = mean(score),
+            sd_physical_activity_score = sd(score),
+            .groups = "drop") %>% 
+  #Renaming time_of_survey and intervention_group and changing to factor
+  #Ensures have correct labels and allows for correct order/grouping
+  mutate(time_of_survey = 
+      factor(
+        time_of_survey,
+        levels = c("PRE SF-12 (PCS) physicalhealthscale",
+                   "POST SF12 (PCS)",
+                   "Postnatal SF-12 PCS"),
+        labels = c("Before the intevention \n(II trimester of pregnancy)",
+                   "After the intervention \n(III trimester of pregnancy)",
+                   "Follow-up \n(± 5 months postpartum)")),
+      intervention_group_factor = 
+      factor(
+        `Intervention group`,
+        levels = c("1","2"),
+        labels = c("HIIT - High Intensity Interval Training Group",
+                   "EDU - Educational Intervention Group")))
+# Orginal plot
+Fig5_original <- fig5_sf_scores_sd_mean %>% 
+  ggplot(aes(x = time_of_survey,
+             y = mean_physical_activity_score,
+             linetype = intervention_group_factor,
+             group = intervention_group_factor)) +
+  geom_line(linewidth = 0.25) +
+  geom_errorbar(aes(ymin = mean_physical_activity_score - sd_physical_activity_score,
+                    ymax = mean_physical_activity_score + sd_physical_activity_score,
+                    alpha = intervention_group_factor),
+                width = 0.04,
+                linetype = "solid",
+                show.legend = FALSE) +
+  scale_alpha_manual(values = c(0.3,1)) +
+  scale_linetype_manual(values = c("solid", "dashed")) +
+  ggrepel::geom_text_repel(aes(
+    label = paste("M = ", round(mean_physical_activity_score, 2))),
+    size = 3,
+    nudge_x = -0.15,
+    force = 2,
+    box.padding = 0.2,
+    direction = "y") +
+  theme_bw(base_size = 12) +
+  theme(legend.position = "bottom",
+        legend.direction = "vertical",
+        axis.title.x = element_markdown(hjust = 0.5, size = 12),
+        legend.title = element_blank(),
+        axis.ticks = element_blank(),
+        panel.grid.major.x = element_blank()) +
+  scale_y_continuous(limits = c(35,60),
+                     labels = scales::label_number(accuracy = 0.01),
+                     expand = c(0, 0)) +
+  labs(y = "",
+       x = "**Physical health** (*measured with the Short Form Health Survey - physical subscale*)") 
+
+Fig5_original
+```
+
+### Figure 5 Improvements (91 words)
+Figure 5 originally displayed the mean labels for the pre-intervention survey in the incorrect order. This error was not reproduced in the copy or improved version. This prevents confusion and improves accuracy. In the original graph, line type was used to distinguish between intervention groups, but this was difficult to differentiate so colour was introduced to improve clarity. Furthermore, the original figure had an x axis label and unclear caption but lacked title, substile, and y-axis label. These were added and improved upon to make interpretation easier and clearly describe results.
+```{r Figure 5 Improvements}
+#Improving graph 
+Fig5_improved <- fig5_sf_scores_sd_mean %>% 
+  ggplot(aes(x = time_of_survey,
+             y = mean_physical_activity_score,
+             linetype = intervention_group_factor,
+             group = intervention_group_factor,
+             colour = intervention_group_factor)) +
+  geom_line(linewidth = 0.25) +
+  geom_errorbar(aes(ymin = mean_physical_activity_score - sd_physical_activity_score,
+                    ymax = mean_physical_activity_score + sd_physical_activity_score,
+                    colour = intervention_group_factor),
+                width = .03,
+                linetype = "solid",
+                show.legend = FALSE) +
+  scale_color_manual(values = c("#C32113", "#083B92")) +
+  scale_linetype_manual(values = c("solid", "dashed")) +
+  ggrepel::geom_text_repel(aes(
+    label = paste("M = ", round(mean_physical_activity_score, 2))),
+    size = 3,
+    nudge_x = -0.15,
+    force = 2,
+    box.padding = 0.2,
+    direction = "y",
+    show.legend = FALSE) +
+  theme_bw(base_size = 12) +
+  theme(legend.position = "bottom",
+        legend.direction = "vertical",
+        axis.title.x = element_markdown(hjust = 0.5, size = 12),
+        axis.title.y = element_markdown(angle = 90, vjust = 0.5),
+        legend.title = element_blank(),
+        axis.ticks = element_blank(),
+        panel.grid.major.x = element_blank(),
+        plot.title = element_text(hjust = 0.5),
+        plot.subtitle = element_text(hjust = 0.5)) +
+  scale_y_continuous(limits = c(35,60),
+                     labels = scales::label_number(accuracy = 0.01),
+                     expand = c(0, 0)) +
+  labs(title = "Changes in physical health overtime",
+       subtitle = "Mean (± SD) physical health score of HIIT and EDU groups", 
+       y = "Mean physical health score (± SD)",
+       x = "Time of Survey",
+       caption = stringr::str_wrap("Figure 5 shows how physcial health varies between the HIIT and EDU group over time. Physical health is measured using the Short Form Health Survey - physical subscale.", width = 100))
+Fig5_improved
+```
+
+## Task 2: FAIR data principles (293 words)
+Concerning findability, the data set is hosted on Mendeley data, which is a public, easy to access and searchable repository. It has a DOI identifier which is globally unique and it is clearly linked to the original academic paper. Despite this, the metadata on the actual dataset lacks this unique identifier which, if added, increases the FAIRness.
+
+In terms of accessibility, the dataset does not require authentication and can be accessed through a standard protocol. It is stored in a .xlsx format which is common and free to use with widely accessible software. Additionally, it contains rich metadata describing it contents, including contacts to authors. This allows for clarification and potential access to the dataset if it is no longer available. This supports the FAIR principle of accessibility with the data set being easy to access.
+
+Regarding interoperability, the dataset uses a universal format, and variable names are in plain English, improving human readability. Inconsistencies in variable naming such as `Edinburg Postnatal Depression Scale Score` including spaces, and non-standard entries like `#NULL` make programmatic access and automated processing harder. This results in a lack of compatibility reducing FAIRness.
+
+Finally, concerning reusability, there is no accompanying file such as README. This leads to difficulty quickly understanding variable meanings without looking at the original paper. For example, it's unclear what `POST FS score` means vs. `Postnatal Flourishing scale score `. The absence of information about scoring methods, sample size decisions, or missing data handling further reduces reproducibility. To increase the FAIRNess regarding reusability documentation needs to be improved. 
+
+In summary, while the dataset includes valuable psychological and intervention variables, it currently does not meet core FAIR principles and would require better documentation, improved metadata and clearer structure. This would allow for full shareability and reusability.
+
+## Task 3: Reproducibility brief (289 words)
+The authors have made several solid effort toward reproducibility. The current work can be reproduced due to the data being open access and available on Mendeley data, which is an established, reliable and easily accessible data repository where it can be downloaded. The data can be simply worked with as it is downloadable in an excel file format, which is a universal format that allows for it to be imported into other programmes for analysis. This allows for easy retrieval and manipulation of the data improving reproducibility. 
+
+Unfortunately, the variables are poorly defined and described affecting reproducibility and this needs addressed by providing specify information required by users to correctly understand the different variables and use them correctly in their analysis. Thus, detailed documentation defining and describing the variables would allow for the open access data to be reproducibility analysed by different users. In addition, the statistical methods are described broadly, but the analysis code is not shared, making it difficult to replicate exact procedures. 
+
+On the website, under the categories describing the type of data collected the authors use the key words “psychology” and “physical activity”. Unfortunately, these categories do not include any description on the population the data belongs to, that is, pregnancy and postpartum, hence researchers searching for data for this population would likely not find the dataset. Improving the categories with the addition of the population would improve it use and reproducibility. On a positive aspect, 2 papers that have used the dataset are included allowing readers of these papers to find the dataset. In addition, readers of these papers can review how the authors carried out the interventions in more detail and improve their understanding of the dataset and improve reproducibility of its use.
